@@ -1,0 +1,454 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Shaxmat Pro — Telegram Mini App</title>
+    <!-- Telegram WebApp SDK -->
+    <script src="https://telegram.org/js/telegram-web-app.js"></script>
+    <!-- Shaxmat qoidalari kutubxonasi (chess.js) -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js"></script>
+    <!-- Sizning Monetag SDK kodingiz (Zone: 12489429) -->
+    <script src='//libtl.com/sdk.js' data-zone='12489429' data-sdk='show_12489429'></script>
+    <style>
+        :root {
+            --bg: #12151c;
+            --card: #1e232d;
+            --light-sq: #ebecd0;
+            --dark-sq: #739552;
+            --selected: rgba(255, 255, 51, 0.65);
+            --hint: rgba(0, 230, 118, 0.75);
+            --accent: #f59e0b;
+        }
+        * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; font-family: 'Segoe UI', system-ui, sans-serif; }
+        body {
+            background: var(--bg);
+            color: #fff;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            min-height: 100vh;
+            padding: 10px;
+        }
+        .header {
+            width: 100%;
+            max-width: 440px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            background: var(--card);
+            padding: 10px 14px;
+            border-radius: 12px;
+            margin-bottom: 8px;
+        }
+        .title { font-size: 18px; font-weight: 800; color: var(--accent); }
+        .coins { background: rgba(245, 158, 11, 0.15); color: var(--accent); padding: 4px 10px; border-radius: 8px; font-weight: 700; font-size: 13px; }
+        .status-bar {
+            width: 100%;
+            max-width: 440px;
+            background: var(--card);
+            text-align: center;
+            padding: 8px;
+            border-radius: 10px;
+            margin-bottom: 10px;
+            font-size: 14px;
+            font-weight: 600;
+            border: 1px solid #2e3545;
+        }
+        /* Shaxmat doskasi */
+        .board-wrap {
+            width: 100%;
+            max-width: 440px;
+            aspect-ratio: 1 / 1;
+            border: 4px solid #2e3545;
+            border-radius: 10px;
+            overflow: hidden;
+            box-shadow: 0 12px 30px rgba(0,0,0,0.6);
+        }
+        .board {
+            display: grid;
+            grid-template-columns: repeat(8, 1fr);
+            grid-template-rows: repeat(8, 1fr);
+            width: 100%;
+            height: 100%;
+        }
+        .square {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            position: relative;
+            cursor: pointer;
+        }
+        .square.light { background: var(--light-sq); }
+        .square.dark { background: var(--dark-sq); }
+        .square.selected { background: var(--selected) !important; }
+        .square.hint-sq { background: var(--hint) !important; }
+        .square.last-move { box-shadow: inset 0 0 0 3px rgba(255, 193, 7, 0.7); }
+
+        .valid-dot {
+            width: 28%;
+            height: 28%;
+            background: rgba(0, 0, 0, 0.22);
+            border-radius: 50%;
+            pointer-events: none;
+        }
+        .capture-ring {
+            position: absolute;
+            width: 85%;
+            height: 85%;
+            border: 4px solid rgba(220, 38, 38, 0.55);
+            border-radius: 50%;
+            pointer-events: none;
+        }
+        .piece {
+            width: 82%;
+            height: 82%;
+            background-size: contain;
+            background-repeat: no-repeat;
+            background-position: center;
+            pointer-events: none;
+            transition: transform 0.1s;
+        }
+
+        /* Tugmalar paneli */
+        .controls {
+            width: 100%;
+            max-width: 440px;
+            margin-top: 12px;
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 8px;
+        }
+        button {
+            padding: 12px 10px;
+            border: none;
+            border-radius: 10px;
+            font-weight: 700;
+            font-size: 13px;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 6px;
+            transition: transform 0.1s, opacity 0.2s;
+        }
+        button:active { transform: scale(0.97); }
+        .btn-reward {
+            background: linear-gradient(135deg, #10b981, #059669);
+            color: #fff;
+            box-shadow: 0 4px 12px rgba(16, 185, 129, 0.3);
+        }
+        .btn-secondary {
+            background: var(--card);
+            color: #e2e8f0;
+            border: 1px solid #334155;
+        }
+        .btn-full { grid-column: span 2; background: var(--accent); color: #111; font-size: 14px; }
+    </style>
+</head>
+<body>
+
+    <div class="header">
+        <div class="title">♟️ SHAXMAT PRO</div>
+        <div class="coins">🏆 G‘alabalar: <span id="winsCount">0</span></div>
+    </div>
+
+    <div class="status-bar" id="status">Sizning yurishingiz (Oqlar)</div>
+
+    <div class="board-wrap">
+        <div class="board" id="board"></div>
+    </div>
+
+    <div class="controls">
+        <!-- Mukofotli Reklama (Rewarded Interstitial) tugmalari -->
+        <button class="btn-reward" onclick="adBestMove()">💡 Eng yaxshi yurish (Reklama)</button>
+        <button class="btn-reward" onclick="adUndoMove()">↩️ Yurishni qaytarish (Reklama)</button>
+
+        <!-- Rejim va Yangi o'yin -->
+        <button class="btn-secondary" onclick="toggleMode()" id="modeBtn">🤖 Rejim: Bot (O‘rtacha)</button>
+        <button class="btn-secondary" onclick="adNewGame()">🔄 Yangi o‘yin</button>
+    </div>
+
+<script>
+    // Telegram WebApp integratsiyasi
+    if (window.Telegram && window.Telegram.WebApp) {
+        window.Telegram.WebApp.ready();
+        window.Telegram.WebApp.expand();
+    }
+
+    // 1. MONETAG AVTOMATIK REKLAMA (In-App Interstitial)
+    window.addEventListener('load', () => {
+        if (typeof show_12489429 === 'function') {
+            show_12489429({
+                type: 'inApp',
+                inAppSettings: {
+                    frequency: 2,
+                    capping: 0.1,
+                    interval: 180, // Har 3 daqiqada avtomatik
+                    timeout: 20,   // O'yin ochilgandan 20 soniya o'tib
+                    everyPage: false
+                }
+            });
+        }
+    });
+
+    // Wikimedia Commons dan sifatli SVG shaxmat figuralari
+    const PIECE_IMAGES = {
+        wP: 'https://upload.wikimedia.org/wikipedia/commons/4/45/Chess_plt45.svg',
+        wR: 'https://upload.wikimedia.org/wikipedia/commons/7/72/Chess_rlt45.svg',
+        wN: 'https://upload.wikimedia.org/wikipedia/commons/7/70/Chess_nlt45.svg',
+        wB: 'https://upload.wikimedia.org/wikipedia/commons/b/b1/Chess_blt45.svg',
+        wQ: 'https://upload.wikimedia.org/wikipedia/commons/1/15/Chess_qlt45.svg',
+        wK: 'https://upload.wikimedia.org/wikipedia/commons/4/42/Chess_klt45.svg',
+        bP: 'https://upload.wikimedia.org/wikipedia/commons/c/c7/Chess_pdt45.svg',
+        bR: 'https://upload.wikimedia.org/wikipedia/commons/f/ff/Chess_rdt45.svg',
+        bN: 'https://upload.wikimedia.org/wikipedia/commons/e/ef/Chess_ndt45.svg',
+        bB: 'https://upload.wikimedia.org/wikipedia/commons/9/98/Chess_bdt45.svg',
+        bQ: 'https://upload.wikimedia.org/wikipedia/commons/4/47/Chess_qdt45.svg',
+        bK: 'https://upload.wikimedia.org/wikipedia/commons/f/f0/Chess_kdt45.svg'
+    };
+
+    const game = new Chess();
+    let selectedSquare = null;
+    let legalMoves = [];
+    let hintSquares = [];
+    let lastMove = null;
+    let vsBot = true;
+    let wins = parseInt(localStorage.getItem('chess_wins') || '0');
+    document.getElementById('winsCount').innerText = wins;
+
+    const files = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
+    const ranks = ['8', '7', '6', '5', '4', '3', '2', '1'];
+
+    function renderBoard() {
+        const boardEl = document.getElementById('board');
+        boardEl.innerHTML = '';
+
+        for (let r = 0; r < 8; r++) {
+            for (let c = 0; c < 8; c++) {
+                const sqName = files[c] + ranks[r];
+                const sqEl = document.createElement('div');
+                const isLight = (r + c) % 2 === 0;
+                sqEl.className = `square ${isLight ? 'light' : 'dark'}`;
+
+                if (selectedSquare === sqName) sqEl.classList.add('selected');
+                if (hintSquares.includes(sqName)) sqEl.classList.add('hint-sq');
+                if (lastMove && (lastMove.from === sqName || lastMove.to === sqName)) {
+                    sqEl.classList.add('last-move');
+                }
+
+                const piece = game.get(sqName);
+                if (piece) {
+                    const pEl = document.createElement('div');
+                    pEl.className = 'piece';
+                    pEl.style.backgroundImage = `url('${PIECE_IMAGES[piece.color + piece.type.toUpperCase()]}')`;
+                    sqEl.appendChild(pEl);
+                }
+
+                // Yurish mumkin bo'lgan kataklarni belgilash
+                const moveObj = legalMoves.find(m => m.to === sqName);
+                if (moveObj) {
+                    const marker = document.createElement('div');
+                    marker.className = piece ? 'capture-ring' : 'valid-dot';
+                    sqEl.appendChild(marker);
+                }
+
+                sqEl.onclick = () => onSquareClick(sqName);
+                boardEl.appendChild(sqEl);
+            }
+        }
+        updateStatus();
+    }
+
+    function onSquareClick(sqName) {
+        if (game.game_over()) return;
+        if (vsBot && game.turn() === 'b') return;
+
+        // Agar yurish mumkin bo'lgan katak bosilsa
+        const move = legalMoves.find(m => m.to === sqName);
+        if (move) {
+            game.move({ from: selectedSquare, to: sqName, promotion: 'q' });
+            lastMove = { from: selectedSquare, to: sqName };
+            selectedSquare = null;
+            legalMoves = [];
+            hintSquares = [];
+            renderBoard();
+
+            if (!game.game_over() && vsBot && game.turn() === 'b') {
+                setTimeout(makeBotMove, 400);
+            }
+            return;
+        }
+
+        // O'z figurasini tanlash
+        const piece = game.get(sqName);
+        if (piece && piece.color === game.turn()) {
+            selectedSquare = sqName;
+            legalMoves = game.moves({ square: sqName, verbose: true });
+        } else {
+            selectedSquare = null;
+            legalMoves = [];
+        }
+        renderBoard();
+    }
+
+    // Oddiy baholash funksiyasiga ega aqlli Bot (Minimax 2-qadam)
+    const pieceValues = { p: 10, n: 30, b: 30, r: 50, q: 90, k: 900 };
+
+    function evaluateBoard(boardArr) {
+        let total = 0;
+        for (let r = 0; r < 8; r++) {
+            for (let c = 0; c < 8; c++) {
+                const p = boardArr[r][c];
+                if (p) {
+                    const val = pieceValues[p.type];
+                    total += (p.color === 'b' ? val : -val);
+                }
+            }
+        }
+        return total;
+    }
+
+    function makeBotMove() {
+        const moves = game.moves({ verbose: true });
+        if (moves.length === 0) return;
+
+        let bestMove = moves[0];
+        let bestValue = -9999;
+
+        // Yurishlarni aralashtirish (bir xil o'ynamasligi uchun)
+        moves.sort(() => Math.random() - 0.5);
+
+        for (let m of moves) {
+            game.move(m);
+            let boardVal = evaluateBoard(game.board());
+            // Raqib javobini tekshirish
+            const oppMoves = game.moves({ verbose: true });
+            let maxOpp = -9999;
+            for (let om of oppMoves) {
+                game.move(om);
+                const val = -evaluateBoard(game.board());
+                if (val > maxOpp) maxOpp = val;
+                game.undo();
+            }
+            if (oppMoves.length > 0) boardVal -= maxOpp * 0.5;
+            game.undo();
+
+            if (boardVal > bestValue) {
+                bestValue = boardVal;
+                bestMove = m;
+            }
+        }
+
+        game.move(bestMove);
+        lastMove = { from: bestMove.from, to: bestMove.to };
+        renderBoard();
+    }
+
+    function updateStatus() {
+        const statusEl = document.getElementById('status');
+        if (game.in_checkmate()) {
+            const winner = game.turn() === 'w' ? 'Qoralar (Bot)' : 'Siz (Oqlar)';
+            statusEl.innerText = `🏆 MOT! G‘olib: ${winner}`;
+            if (game.turn() === 'b') {
+                wins++;
+                localStorage.setItem('chess_wins', wins);
+                document.getElementById('winsCount').innerText = wins;
+            }
+        } else if (game.in_draw()) {
+            statusEl.innerText = "🤝 Durrang (Pat)!";
+        } else {
+            const turnText = game.turn() === 'w' ? "Sizning yurishingiz (Oqlar)" : (vsBot ? "🤖 Bot o‘ylamoqda..." : "Qoralar navbati");
+            statusEl.innerText = game.in_check() ? `⚠️ SHOH! ${turnText}` : turnText;
+        }
+    }
+
+    function toggleMode() {
+        vsBot = !vsBot;
+        document.getElementById('modeBtn').innerText = vsBot ? "🤖 Rejim: Bot (O‘rtacha)" : "👥 Rejim: 2 kishi";
+        resetGame();
+    }
+
+    function resetGame() {
+        game.reset();
+        selectedSquare = null;
+        legalMoves = [];
+        hintSquares = [];
+        lastMove = null;
+        renderBoard();
+    }
+
+    // =========================================================
+    // MONETAG REWARDED VIDEO / INTERSTITIAL FUNKSIYALARI
+    // =========================================================
+
+    // 1. Eng yaxshi yurishni ko'rsatish (Rewarded Interstitial)
+    function adBestMove() {
+        if (game.game_over()) return;
+        if (typeof show_12489429 === 'function') {
+            show_12489429().then(() => {
+                showHintMove();
+            }).catch(() => {
+                alert("Hozircha reklama mavjud emas, birozdan so‘ng qayta bosing.");
+            });
+        } else {
+            showHintMove();
+        }
+    }
+
+    function showHintMove() {
+        const moves = game.moves({ verbose: true });
+        if (moves.length === 0) return;
+        let best = moves[0];
+        let bestScore = -9999;
+        for (let m of moves) {
+            game.move(m);
+            const score = -evaluateBoard(game.board());
+            game.undo();
+            if (score > bestScore) {
+                bestScore = score;
+                best = m;
+            }
+        }
+        hintSquares = [best.from, best.to];
+        renderBoard();
+    }
+
+    // 2. Yurishni orqaga qaytarish (Rewarded Interstitial)
+    function adUndoMove() {
+        if (game.history().length === 0) {
+            alert("Qaytarish uchun yurish yo‘q!");
+            return;
+        }
+        if (typeof show_12489429 === 'function') {
+            show_12489429().then(() => {
+                game.undo();
+                if (vsBot && game.turn() === 'b') game.undo();
+                selectedSquare = null;
+                legalMoves = [];
+                hintSquares = [];
+                lastMove = null;
+                renderBoard();
+            }).catch(() => {
+                alert("Reklama yuklanmadi, qayta urinib ko‘ring.");
+            });
+        }
+    }
+
+    // 3. Yangi o'yin boshlash (Rewarded Popup)
+    function adNewGame() {
+        if (typeof show_12489429 === 'function') {
+            show_12489429('pop').then(() => {
+                resetGame();
+            }).catch(() => {
+                resetGame();
+            });
+        } else {
+            resetGame();
+        }
+    }
+
+    renderBoard();
+</script>
+</body>
+</html>
